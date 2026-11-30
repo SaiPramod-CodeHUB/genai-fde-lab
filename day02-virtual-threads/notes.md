@@ -22,3 +22,12 @@
 - Virtual threads: isVirtual = true, isDaemon = true, always - the JVM will not wait for them; in a main method you join() or the program can exit first. Platform threads: isVirtual = false, isDaemon = false (daemon-ness inherited from the creating thread).
 - ThreadLocal values are per virtual thread: 10,000 virtual threads x a big ThreadLocal value = 10,000 copies in the heap. Do not cache big objects (buffers, heavy formatters) in ThreadLocal on virtual threads.
 - CompletableFuture (FutureBridge): composable async on a bounded platform-thread pool - same ~5 s as the plain pool, because the pool is still the ceiling. Virtual threads remove the pool from the equation.
+
+## Step 7 close-out (Nov 11, run on his Mac)
+- FutureBridge: 10,000 CompletableFuture tasks on a 200-thread pool = **5.18 s** (platform baseline 5.17 s) — CompletableFuture changed the code style, not the speed, on the same pool.
+- His own-words sentence, graded 🟢: "CompletableFuture gives you composable async pipelines without blocking threads. Virtual threads remove the reason you needed that style in the first place, which was that blocking a platform thread was expensive."
+
+## Step 8 +1 review (Nov 11, from memory)
+- (a) 🟢 — a virtual thread unmounts from its carrier on a blocking call; the JVM saves its stack to the heap and frees the OS thread for other virtual threads. A platform thread just blocks and its OS thread sits idle.
+- (b) 🟢 — a virtual thread pins when the JVM can't safely move its stack off the carrier; on Java 21–23 the usual cause is blocking inside `synchronized`. Fix: switch to `ReentrantLock` or upgrade to JDK 24+.
+- (c) join()/daemon and (d) why FutureBridge is ~5 s — still pending at end of Nov 11 daytime session.

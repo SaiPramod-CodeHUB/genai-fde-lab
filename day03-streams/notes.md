@@ -5,7 +5,14 @@
 - fee by kind: expect {CARD_DOMESTIC=15.0, CARD_INTERNATIONAL=45.0, UPI=1.5, CASH=0.0}
 - partition: international=true -> 2 payments, 1500.0 / false -> 6 payments, 930.0
 - max payment: 1000.0
-- parallel sum: sequential ___ s vs parallel ___ s (both must print 5000000050000000)
+- parallel sum: sequential 0.15 s vs parallel 0.02 s (both printed 5000000050000000 - parallel ~7x faster, CPU-bound work on the common ForkJoinPool)
+
+## Ran Nov 11 on his Mac — actuals (all checkpoints exact 🟢)
+- fee by type: {CASH=0.0, UPI=1.5, CARD=60.0}
+- fee by kind: {CARD_INTERNATIONAL=45.0, CASH=0.0, UPI=1.5, CARD_DOMESTIC=15.0}
+- partition: international=false -> 6 payments, 930.0 / international=true -> 2 payments, 1500.0
+- max payment: 1000.0
+- parallel sum: sequential 5000000050000000 in 0.15 s / parallel 5000000050000000 in 0.02 s
 
 ## Stream internals - reference paragraph for Step 9 (own-words version still owed)
 A stream runs only when a terminal operation (collect, sum, max, forEach) pulls elements through the pipeline - intermediate operations (filter, map, peek) only build the recipe, which is why peek prints nothing until a terminal op runs. Stateless operations (map, filter) handle one element at a time; stateful ones (sorted, distinct) must gather elements before they can emit. Parallel streams split the work across the common ForkJoinPool - roughly one thread per CPU core - so they help CPU-bound work like the 1..100M sum. Virtual threads solve the opposite problem: they make blocking waits cheap by unmounting from the carrier, and they do nothing for CPU-bound work, because no threading trick creates more cores.
