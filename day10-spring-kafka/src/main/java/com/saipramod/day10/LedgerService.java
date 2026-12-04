@@ -56,6 +56,17 @@ public class LedgerService {
         }
     }
 
+    /**
+     * Force H2 to flush committed rows to the database file. Without this,
+     * a hard halt can discard inserts still sitting in H2's write buffer —
+     * which makes the crash proof kill the DB writes along with the ack,
+     * instead of isolating the ack (the one variable under test).
+     * Found the hard way on Dec 3 — see PaymentConsumer's crash branch.
+     */
+    public void flush() {
+        jdbc.execute("CHECKPOINT");
+    }
+
     public int countNaive() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM ledger_naive", Integer.class);
     }

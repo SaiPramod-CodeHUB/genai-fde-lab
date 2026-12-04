@@ -77,6 +77,16 @@ public class PaymentConsumer {
             System.out.println("SIMULATED CRASH after " + processed
                     + " messages — exiting WITHOUT acking " + e.paymentId());
             System.out.flush();
+            // Make the ledger rows durable BEFORE the kill, so the crash
+            // isolates exactly one variable: the missing ack.
+            // Found the hard way (Dec 3, his Mac): without this flush,
+            // halt(1) also discarded run 1's inserts from H2's write
+            // buffer. card-1's offset was committed but its row vanished —
+            // the run showed a LOSS (5 rows) instead of the duplicate
+            // (7 rows) the proof is built to show. On the VM verification
+            // run the writes happened to land in time; on a fast Mac they
+            // did not. Timing, not logic — and timing is not a proof.
+            ledger.flush();
             Runtime.getRuntime().halt(1);
         }
         ack.acknowledge();

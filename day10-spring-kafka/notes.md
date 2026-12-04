@@ -311,3 +311,53 @@ poison message: parse fails ──► retry x2 ──► payments-dedupe-dlt
   transactional producer) — that is the exactly-once-delivery variant,
   and its cost (throughput, latency, operational complexity) is a Phase 3
   Flink-block topic.
+
+## Dec 3 Mac run — the crash gap cuts both ways (verified RCA)
+
+First Proof A run on the Mac did NOT match the checkpoint: report read
+`naive: rows=5 amount=1000.00 fee=2.50` instead of `7 / 2500.00 / 6.90`.
+Row arithmetic identifies the set exactly: card-2 + upi-1 + upi-2 + cash-1 +
+cash-2. card-1 missing, card-2 present once — a LOSS, not a duplicate.
+
+Root cause: the ack and the write are not atomic, and the simulated crash
+(`Runtime.halt(1)`) killed BOTH sides of the gap. card-1's offset commit
+(MANUAL_IMMEDIATE) lives in Kafka and survived; its ledger insert was still
+in H2's in-memory write buffer and evaporated with the JVM. card-2's insert
+evaporated too, but its offset was never committed, so it was redelivered
+and written once in run 2. On the VM verification run the writes happened
+to flush before the halt (7 rows); on the faster Mac they did not (5 rows).
+Timing, not logic — and timing is not a proof.
+
+Fix: `LedgerService.flush()` runs H2 `CHECKPOINT`, called in the crash
+branch immediately before `halt(1)`, so the simulated crash isolates the
+one variable under test — the missing ack. Re-run after the fix:
+`naive: rows=7 amount=2500.00 fee=6.90` — checkpoint exact.
+
+The interview-grade sentence: "At-least-once is a promise about delivery,
+not about your database. The offset commit and the business write are two
+systems; a crash between them gives you a duplicate if the write landed
+first, and a loss if the commit landed first. Dedupe on a business key
+closes the duplicate side; nothing closes the loss side except making the
+write at least as durable as the commit."
+
+## Dec 3 Mac run — the .DLT naming trap (verified RCA)
+
+Step 8's first check read `payments-dedupe-dlt` as EMPTY (0 messages),
+while the report still read `deduped: rows=6 amount=2000.00 fee=5.40` and
+the main topic held all 19 records (18 good + the poison). Diagnosis path:
+count the topic (19 — the poison landed), then check the topic the
+framework actually writes to. `payments-dedupe.DLT` held exactly 1 message:
+`{not json`. The error handler had worked perfectly — retries, publish,
+commit past the poison, partition never stalled.
+
+Root cause: `DeadLetterPublishingRecoverer` was constructed with no
+destination resolver, so it used Spring Kafka's DEFAULT dead-letter name
+(original topic + ".DLT"), while the lab declared and verified
+`payments-dedupe-dlt`. Two names, one letter apart in spirit, different
+topics in fact.
+
+Fix: the recoverer now takes an explicit destination resolver to
+`payments-dedupe-dlt` (see DedupeConfig). The interview-grade sentence:
+"Never inherit a framework default you haven't read — especially a name.
+The system was working; my map of it was wrong, and I verified against the
+broker instead of arguing with it."

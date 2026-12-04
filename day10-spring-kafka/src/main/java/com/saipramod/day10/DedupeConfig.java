@@ -2,6 +2,7 @@ package com.saipramod.day10;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.boot.autoconfigure.kafka.ConcurrentKafkaListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -65,8 +66,18 @@ public class DedupeConfig {
                 new ConcurrentKafkaListenerContainerFactory<>();
         configurer.configure(factory, consumerFactory);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
+        // The destination resolver is EXPLICIT, on purpose. Without it the
+        // recoverer uses Spring Kafka's default naming — original topic +
+        // ".DLT" (payments-dedupe.DLT) — while this lab declares and checks
+        // payments-dedupe-dlt. Found Dec 3 on the Mac: the poison WAS
+        // quarantined, to the default-named topic nobody was watching, and
+        // the checked topic read empty. A framework default you have not
+        // read is a bug you have not met yet.
+        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
+                kafkaTemplate,
+                (record, ex) -> new TopicPartition("payments-dedupe-dlt", record.partition()));
         factory.setCommonErrorHandler(new DefaultErrorHandler(
-                new DeadLetterPublishingRecoverer(kafkaTemplate),
+                recoverer,
                 new FixedBackOff(1000L, 2L)));
         return factory;
     }
