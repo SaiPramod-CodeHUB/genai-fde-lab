@@ -349,3 +349,7 @@ Nobody phones auth to ask "is this token real?" — the signature
 answers it. Trade-off: a stolen token works until it expires,
 because there is no central check to revoke it.
 ```
+
+- Service-name DNS is enough here because Docker Compose already provides service discovery inside the Compose network; Eureka would add another moving part without solving a real problem at this scale.
+- Only the gateway publishes a port because it is the single public entry point; auth, payment, and fee stay reachable only inside the Compose network, which reduces direct bypass and keeps fee-service internal.
+- If fee-service dies, payment-service can still start, but payment creation/fees-by-type calls that need fee quotes will fail first because payment depends on fee-service over HTTP.
