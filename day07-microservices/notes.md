@@ -353,3 +353,11 @@ because there is no central check to revoke it.
 - Service-name DNS is enough here because Docker Compose already provides service discovery inside the Compose network; Eureka would add another moving part without solving a real problem at this scale.
 - Only the gateway publishes a port because it is the single public entry point; auth, payment, and fee stay reachable only inside the Compose network, which reduces direct bypass and keeps fee-service internal.
 - If fee-service dies, payment-service can still start, but payment creation/fees-by-type calls that need fee quotes will fail first because payment depends on fee-service over HTTP.
+
+## Microservices Day 2 — Resilience4j
+- Payment -> fee call protected with circuit breaker, retry with exponential backoff + jitter, bulkhead, connect/request timeouts, fallback.
+- Checkpoint: fee-service stopped, fees-by-type returned fallback zeros instead of 500.
+- Actuator circuitbreakers showed HALF_OPEN after open-state wait; fee restarted, normal fees returned, breaker CLOSED.
+- Production warning: fallback 0.0 is lab degraded response only; payment creation must not save with guessed fee.
+- RCA: Maven build failed from duplicate quote() method declaration in FeeClient; removed duplicate.
+- Actuator circuitbreakers returned 401 without JWT because only health is public; verified with token instead of opening actuator publicly.
